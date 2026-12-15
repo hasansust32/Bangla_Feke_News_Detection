@@ -1,24 +1,39 @@
 # @author nirzak
 import pickle
+import numpy as np
 import re
+import warnings
 import string
 from flask import Flask, jsonify, request
 from flask import flash, redirect, render_template, request, session, abort
 from flask_cors import CORS, cross_origin
+
+
+def load_pickle(path):
+    """Load a model pickled with scikit-learn 0.24.2 so it works on current scikit-learn."""
+    with open(path, 'rb') as infile, warnings.catch_warnings():
+        warnings.simplefilter('ignore')  # expected version-mismatch warning; handled below
+        obj = pickle.load(infile)
+    tfidf = getattr(obj, '_tfidf', None)
+    if tfidf is not None and hasattr(tfidf, '_idf_diag'):
+        tfidf.idf_ = np.asarray(tfidf._idf_diag.diagonal()).ravel()
+        del tfidf._idf_diag
+    if obj.__class__.__name__ == 'SVC' and not hasattr(obj, '_effective_probability'):
+        obj._effective_probability = obj.probability
+        n = len(obj.classes_)
+        obj._num_iter = np.zeros(n * (n - 1) // 2, dtype=np.int32)
+        obj.n_iter_ = obj._num_iter
+    return obj
 
 punctuation_list = ["।", "”", "“", "’"]
 for p in string.punctuation.lstrip():
     punctuation_list.append(p)
 
 def prediction(txt):
-    infile = open("tfidf_char.pkl", 'rb')
-    tfidf_char = pickle.load(infile)
-    infile.close()
+    tfidf_char = load_pickle("tfidf_char.pkl")
     x = tfidf_char.transform([txt])
     # print(x.shape)
-    infile = open("model.pkl", 'rb')
-    clf = pickle.load(infile)
-    infile.close()
+    clf = load_pickle("model.pkl")
     y_pred = clf.predict(x)
     print(y_pred)
     return y_pred[0]
@@ -53,14 +68,10 @@ def predict():
     print(doc)
     txt = clean(doc)
 
-    infile = open("tfidf_char.pkl", 'rb')
-    tfidf_char = pickle.load(infile)
-    infile.close()
+    tfidf_char = load_pickle("tfidf_char.pkl")
     x = tfidf_char.transform([txt])
     # print(x.shape)
-    infile = open("model.pkl", 'rb')
-    clf = pickle.load(infile)
-    infile.close()
+    clf = load_pickle("model.pkl")
     y_pred = clf.predict(x)
     output = "True News"
 
